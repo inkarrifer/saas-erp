@@ -1,6 +1,6 @@
-# SaaS POS & Mini-ERP Modular (MYPE)
+# SaaS ERP Modular (MYPE)
 
-Plataforma SaaS multi-tenant diseñada bajo arquitectura modular (activación de funcionalidades por plan/cliente) orientada a micro y pequeñas empresas (MYPE), con un **núcleo POS Offline-First** e **Inventario multi-sucursal** extensible hacia **Compras, Kardex, Finanzas (CxC/CxP/Gastos), Facturación Electrónica y Tienda Web**.
+Plataforma SaaS multi-tenant diseñada bajo arquitectura modular (activación de funcionalidades por plan/cliente) orientada a micro y pequeñas empresas (MYPE), con un **núcleo inicial POS Offline-First + Inventario multi-sucursal + Caja** extensible hacia **Compras, Kardex, Finanzas (CxC/CxP/Gastos), Facturación Electrónica y Tienda Web**.
 
 ## Stack Tecnológico
 
@@ -19,7 +19,7 @@ Plataforma SaaS multi-tenant diseñada bajo arquitectura modular (activación de
 ## Estructura Objetivo del Monorepo
 
 ```text
-saas-pos-erp/
+saas-erp/
 ├── apps/
 │   ├── api/                 # Backend NestJS + Prisma
 │   └── web/                 # Frontend React TS + Vite PWA

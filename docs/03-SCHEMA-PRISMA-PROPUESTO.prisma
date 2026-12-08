@@ -1,5 +1,5 @@
 // ============================================================================
-// 03. BORRADOR DE SCHEMA PRISMA MULTI-TENANT (POS + MINI-ERP MODULAR)
+// 03. BORRADOR DE SCHEMA PRISMA MULTI-TENANT (SAAS ERP MODULAR MYPE)
 // Base de datos: PostgreSQL
 // Nota: Documento de diseño base para arrancar apps/api/prisma/schema.prisma
 // ============================================================================

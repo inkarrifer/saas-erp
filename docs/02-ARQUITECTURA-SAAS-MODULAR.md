@@ -1,4 +1,4 @@
-# 02. Arquitectura del SaaS POS & Mini-ERP Modular
+# 02. Arquitectura del SaaS ERP Modular (MYPE)
 
 ## 1. Visión de Producto: Mini-ERP Modular Activado por Planes
 
@@ -86,7 +86,7 @@ Se utiliza el modelo **Shared Database, Shared Schema con `empresaId`** (óptimo
 ## 5. Despliegue en VPS con Coolify + Docker + Cloudflare R2
 
 * **Aislamiento de infraestructura:** Desplegar el ecosistema POS/Mini-ERP en un **VPS dedicado** (separado del VPS del SaaS Escolar que entra en producción en marzo), gestionado igualmente con **Coolify**.
-* **Un solo PostgreSQL por VPS:** Base de datos lógica dedicada (`db_pos_saas`) con pool limitado en Prisma (`connection_limit=10` por réplica de API) o **PgBouncer**.
+* **Un solo PostgreSQL por VPS:** Base de datos lógica dedicada (`db_saas_erp`) con pool limitado en Prisma (`connection_limit=10` por réplica de API) o **PgBouncer**.
 * **CI/CD sin saturar CPU del VPS:** Compilar imágenes Docker (`api` con `node:22-slim` y `web` con Nginx estático) en **GitHub Actions** hacia **GHCR**, y configurar Coolify para hacer `pull` de la imagen lista.
 * **Migraciones seguras:** Ejecutar `npx prisma migrate deploy` en el entrypoint/pre-deploy de la API (nunca `db push` ni `synchronize` en producción).
 * **Archivos:** Logos, avatares y fotos de productos directos a **Cloudflare R2**; disco SSD reservado solo para sistema operativo, contenedores y PostgreSQL.
