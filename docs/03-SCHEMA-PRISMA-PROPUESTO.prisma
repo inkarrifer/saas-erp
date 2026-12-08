@@ -1,0 +1,527 @@
+// ============================================================================
+// 03. BORRADOR DE SCHEMA PRISMA MULTI-TENANT (POS + MINI-ERP MODULAR)
+// Base de datos: PostgreSQL
+// Nota: Documento de diseño base para arrancar apps/api/prisma/schema.prisma
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// ENUMS DEL SISTEMA
+// ----------------------------------------------------------------------------
+
+enum EstadoGeneral {
+  ACTIVO
+  INACTIVO
+}
+
+enum EstadoEmpresa {
+  TRIAL
+  ACTIVA
+  SUSPENDIDA
+  CANCELADA
+}
+
+enum CodigoModulo {
+  POS_CORE
+  INVENTARIO_BASE
+  CAJA_TURNOS
+  REPORTES_CORE
+  COMPRAS_KARDEX
+  FINANZAS_MYPE
+  FACTURACION_ELECTRONICA
+  TIENDA_WEB
+}
+
+enum RolUsuario {
+  SUPER_ADMIN // Plataforma SaaS
+  ADMIN       // Dueño / Admin de la Empresa
+  SUPERVISOR  // Encargado de sucursal
+  CAJERO      // Operador POS
+  ALMACENERO  // Gestión de stock y compras
+}
+
+enum TipoDocumentoIdentidad {
+  DNI
+  RUC
+  CE
+  PASAPORTE
+}
+
+enum EstadoProducto {
+  ACTIVO
+  BORRADOR
+  INACTIVO
+}
+
+enum TipoMovimientoInventario {
+  SALDO_INICIAL
+  VENTA
+  ANULACION_VENTA
+  COMPRA
+  AJUSTE_POSITIVO
+  AJUSTE_NEGATIVO
+  TRANSFERENCIA_SALIDA
+  TRANSFERENCIA_ENTRADA
+}
+
+enum EstadoCaja {
+  ABIERTA
+  CERRADA
+}
+
+enum TipoMovimientoCaja {
+  INGRESO
+  EGRESO
+  RETIRO
+}
+
+enum MetodoPago {
+  EFECTIVO
+  TARJETA
+  YAPE
+  PLIN
+  TRANSFERENCIA
+  CREDITO
+}
+
+enum EstadoVenta {
+  COMPLETADA
+  ANULADA
+}
+
+enum EstadoSincronizacion {
+  COMPLETADO
+  PENDIENTE_OFFLINE
+  COMPLETADO_CON_ALERTAS
+}
+
+// ----------------------------------------------------------------------------
+// 1. MULTI-TENANCY, PLANES Y MÓDULOS ACTIVABLES
+// ----------------------------------------------------------------------------
+
+model Plan {
+  id            String   @id @default(uuid()) @db.Uuid
+  codigo        String   @unique
+  nombre        String
+  precioMensual Decimal  @db.Decimal(10, 2)
+  maxSucursales Int      @default(1)
+  maxUsuarios   Int      @default(3)
+  modulosBase   CodigoModulo[]
+  activo        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  empresas Empresa[]
+}
+
+model Empresa {
+  id        String        @id @default(uuid()) @db.Uuid
+  nombre    String
+  ruc       String?
+  slug      String        @unique
+  estado    EstadoEmpresa @default(TRIAL)
+  planId    String?       @db.Uuid
+  plan      Plan?         @relation(fields: [planId], references: [id])
+  trialEnds DateTime?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  configuracion         ConfiguracionEmpresa?
+  modulos               EmpresaModulo[]
+  sucursales            Sucursal[]
+  usuarios              Usuario[]
+  categorias            Categoria[]
+  productos             Producto[]
+  variantes             Variante[]
+  inventarios           Inventario[]
+  movimientosInventario MovimientoInventario[]
+  clientes              Cliente[]
+  cajas                 CajaTurno[]
+  ventas                Venta[]
+  proveedores           Proveedor[]
+  compras               Compra[]
+}
+
+model EmpresaModulo {
+  id        String       @id @default(uuid()) @db.Uuid
+  empresaId String       @db.Uuid
+  modulo    CodigoModulo
+  activo    Boolean      @default(true)
+  updatedAt DateTime     @updatedAt
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+
+  @@unique([empresaId, modulo])
+  @@index([empresaId])
+}
+
+model ConfiguracionEmpresa {
+  id                              String   @id @default(uuid()) @db.Uuid
+  empresaId                       String   @unique @db.Uuid
+  razonSocial                     String?
+  nombreComercial                 String
+  ruc                             String?
+  direccionFiscal                 String?
+  telefono                        String?
+  mensajePieTicket                String   @default("¡Gracias por su compra!")
+  logoUrl                         String?
+  monedaSimbolo                   String   @default("S/")
+  igvPorcentaje                   Decimal  @default(18.00) @db.Decimal(5, 2)
+  limiteDescuentoCajero           Decimal  @default(60.00) @db.Decimal(5, 2)
+  requiereAutorizacionDescuento   Boolean  @default(false)
+  permitirStockNegativo           Boolean  @default(false)
+  permitirVentaRapidaComodin      Boolean  @default(true)
+  metodosPagoActivos              MetodoPago[] @default([EFECTIVO, TARJETA, YAPE, PLIN])
+  updatedAt                       DateTime @updatedAt
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+}
+
+// ----------------------------------------------------------------------------
+// 2. SUCURSALES Y USUARIOS (RBAC)
+// ----------------------------------------------------------------------------
+
+model Sucursal {
+  id        String        @id @default(uuid()) @db.Uuid
+  empresaId String        @db.Uuid
+  nombre    String
+  direccion String?
+  telefono  String?
+  esMatriz  Boolean       @default(false)
+  estado    EstadoGeneral @default(ACTIVO)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  empresa               Empresa                @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  usuarios              Usuario[]
+  inventarios           Inventario[]
+  movimientosInventario MovimientoInventario[]
+  cajas                 CajaTurno[]
+  ventas                Venta[]
+  compras               Compra[]
+
+  @@index([empresaId])
+}
+
+model Usuario {
+  id           String        @id @default(uuid()) @db.Uuid
+  empresaId    String?       @db.Uuid // Nullable solo para SUPER_ADMIN de plataforma
+  sucursalId   String?       @db.Uuid
+  nombre       String
+  email        String        @unique
+  passwordHash String
+  rol          RolUsuario
+  avatarUrl    String?
+  activo       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  empresa               Empresa?               @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  sucursal              Sucursal?              @relation(fields: [sucursalId], references: [id], onDelete: SetNull)
+  cajasAbiertas         CajaTurno[]            @relation("CajaUsuarioApertura")
+  cajasCerradas         CajaTurno[]            @relation("CajaUsuarioCierre")
+  ventas                Venta[]
+  movimientosInventario MovimientoInventario[]
+  movimientosCaja       MovimientoCaja[]
+  compras               Compra[]
+
+  @@index([empresaId])
+}
+
+// ----------------------------------------------------------------------------
+// 3. CATÁLOGO, VARIANTES E INVENTARIO / KARDEX (V1 + V2 READY)
+// ----------------------------------------------------------------------------
+
+model Categoria {
+  id          String        @id @default(uuid()) @db.Uuid
+  empresaId   String        @db.Uuid
+  nombre      String
+  descripcion String?
+  estado      EstadoGeneral @default(ACTIVO)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  empresa   Empresa    @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  productos Producto[]
+
+  @@unique([empresaId, nombre])
+  @@index([empresaId])
+}
+
+model Producto {
+  id                 String         @id @default(uuid()) @db.Uuid
+  empresaId          String         @db.Uuid
+  categoriaId        String?        @db.Uuid
+  nombre             String
+  descripcion        String?
+  motivoIconografico String?
+  esPiezaUnica       Boolean        @default(false)
+  disponiblePos      Boolean        @default(true)
+  disponibleWeb      Boolean        @default(false)
+  imagenUrl          String?
+  estado             EstadoProducto @default(ACTIVO)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  empresa   Empresa    @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  categoria Categoria? @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
+  variantes Variante[]
+
+  @@index([empresaId, estado])
+  @@index([empresaId, categoriaId])
+}
+
+model Variante {
+  id           String   @id @default(uuid()) @db.Uuid
+  empresaId    String   @db.Uuid
+  productoId   String   @db.Uuid
+  sku          String
+  codigoBarras String?
+  precioCompra Decimal  @default(0) @db.Decimal(10, 2) // Clave para margen/utilidad V2
+  precioVenta  Decimal  @db.Decimal(10, 2)
+  stockMinimo  Int      @default(0)
+  atributos    Json     @default("{}")
+  activo       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  empresa               Empresa                @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  producto              Producto               @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  inventarios           Inventario[]
+  movimientosInventario MovimientoInventario[]
+  detallesVenta         DetalleVenta[]
+  detallesCompra        DetalleCompra[]
+
+  @@unique([empresaId, sku])
+  @@index([empresaId])
+  @@index([productoId])
+}
+
+model Inventario {
+  id         String   @id @default(uuid()) @db.Uuid
+  empresaId  String   @db.Uuid
+  varianteId String   @db.Uuid
+  sucursalId String   @db.Uuid
+  cantidad   Int      @default(0)
+  updatedAt  DateTime @updatedAt
+
+  empresa  Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  variante Variante @relation(fields: [varianteId], references: [id], onDelete: Cascade)
+  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+
+  @@unique([varianteId, sucursalId])
+  @@index([empresaId, sucursalId])
+}
+
+model MovimientoInventario {
+  id            String                   @id @default(uuid()) @db.Uuid
+  empresaId     String                   @db.Uuid
+  varianteId    String                   @db.Uuid
+  sucursalId    String                   @db.Uuid
+  usuarioId     String?                  @db.Uuid
+  tipo          TipoMovimientoInventario
+  cantidadDelta Int                      // Positivo o negativo
+  stockAnterior Int
+  stockNuevo    Int
+  costoUnitario Decimal?                 @db.Decimal(10, 2)
+  referenciaId  String?                  @db.Uuid // ventaId, compraId, transferenciaId
+  nota          String?
+  createdAt     DateTime                 @default(now())
+
+  empresa  Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  variante Variante @relation(fields: [varianteId], references: [id], onDelete: Cascade)
+  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+  usuario  Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([empresaId, sucursalId, createdAt])
+  @@index([varianteId, createdAt])
+}
+
+// ----------------------------------------------------------------------------
+// 4. CLIENTES, CAJA / TURNOS Y VENTAS (CON PAGOS MIXTOS + IDEMPOTENCIA OFFLINE)
+// ----------------------------------------------------------------------------
+
+model Cliente {
+  id              String                 @id @default(uuid()) @db.Uuid
+  empresaId       String                 @db.Uuid
+  tipoDocumento   TipoDocumentoIdentidad
+  numeroDocumento String
+  nombres         String
+  apellidos       String?
+  email           String?
+  telefono        String?
+  direccion       String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  ventas  Venta[]
+
+  @@unique([empresaId, numeroDocumento])
+  @@index([empresaId])
+}
+
+model CajaTurno {
+  id                    String     @id @default(uuid()) @db.Uuid
+  empresaId             String     @db.Uuid
+  sucursalId            String     @db.Uuid
+  usuarioAperturaId     String     @db.Uuid
+  usuarioCierreId       String?    @db.Uuid
+  estado                EstadoCaja @default(ABIERTA)
+  montoInicial          Decimal    @default(0) @db.Decimal(10, 2)
+  fechaApertura         DateTime   @default(now())
+  fechaCierre           DateTime?
+  totalEfectivoSistema  Decimal    @default(0) @db.Decimal(10, 2)
+  totalDigitalSistema   Decimal    @default(0) @db.Decimal(10, 2)
+  montoCalculadoSistema Decimal    @default(0) @db.Decimal(10, 2)
+  efectivoRealCaja      Decimal    @default(0) @db.Decimal(10, 2)
+  diferencia            Decimal    @default(0) @db.Decimal(10, 2)
+  billeteoDetalle       Json?
+  observaciones         String?
+
+  empresa         Empresa          @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  sucursal        Sucursal         @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+  usuarioApertura Usuario          @relation("CajaUsuarioApertura", fields: [usuarioAperturaId], references: [id])
+  usuarioCierre   Usuario?         @relation("CajaUsuarioCierre", fields: [usuarioCierreId], references: [id])
+  ventas          Venta[]
+  movimientos     MovimientoCaja[]
+
+  @@index([empresaId, sucursalId, estado])
+}
+
+model MovimientoCaja {
+  id          String             @id @default(uuid()) @db.Uuid
+  empresaId   String             @db.Uuid
+  cajaTurnoId String             @db.Uuid
+  usuarioId   String             @db.Uuid
+  tipo        TipoMovimientoCaja
+  monto       Decimal            @db.Decimal(10, 2)
+  motivo      String
+  createdAt   DateTime           @default(now())
+
+  cajaTurno CajaTurno @relation(fields: [cajaTurnoId], references: [id], onDelete: Cascade)
+  usuario   Usuario   @relation(fields: [usuarioId], references: [id])
+
+  @@index([empresaId, cajaTurnoId])
+}
+
+model Venta {
+  id                   String               @id @default(uuid()) @db.Uuid
+  empresaId            String               @db.Uuid
+  sucursalId           String               @db.Uuid
+  cajaTurnoId          String?              @db.Uuid
+  usuarioId            String               @db.Uuid
+  clienteId            String?              @db.Uuid
+  clientUuid           String?              // Idempotencia para ventas offline
+  numeroComprobante    String?
+  subtotal             Decimal              @db.Decimal(10, 2)
+  descuento            Decimal              @default(0) @db.Decimal(10, 2)
+  totalVenta           Decimal              @db.Decimal(10, 2)
+  estado               EstadoVenta          @default(COMPLETADA)
+  estadoSincronizacion EstadoSincronizacion @default(COMPLETADO)
+  fechaEmision         DateTime             @default(now())
+  createdAt            DateTime             @default(now())
+
+  empresa   Empresa        @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  sucursal  Sucursal       @relation(fields: [sucursalId], references: [id])
+  cajaTurno CajaTurno?     @relation(fields: [cajaTurnoId], references: [id])
+  usuario   Usuario        @relation(fields: [usuarioId], references: [id])
+  cliente   Cliente?       @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  detalles  DetalleVenta[]
+  pagos     PagoVenta[]
+
+  @@unique([empresaId, clientUuid])
+  @@index([empresaId, sucursalId, fechaEmision])
+  @@index([cajaTurnoId])
+}
+
+model DetalleVenta {
+  id                 String   @id @default(uuid()) @db.Uuid
+  ventaId            String   @db.Uuid
+  varianteId         String?  @db.Uuid
+  skuSnapshot        String?
+  nombreSnapshot     String
+  esComodin          Boolean  @default(false)
+  cantidad           Int
+  precioUnitario     Decimal  @db.Decimal(10, 2)
+  costoUnitarioSnap  Decimal  @default(0) @db.Decimal(10, 2) // Para cálculo de utilidad real
+  subtotal           Decimal  @db.Decimal(10, 2)
+
+  venta    Venta     @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  variante Variante? @relation(fields: [varianteId], references: [id], onDelete: SetNull)
+
+  @@index([ventaId])
+}
+
+model PagoVenta {
+  id         String     @id @default(uuid()) @db.Uuid
+  ventaId    String     @db.Uuid
+  metodoPago MetodoPago
+  monto      Decimal    @db.Decimal(10, 2)
+  referencia String?
+
+  venta Venta @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+
+  @@index([ventaId])
+}
+
+// ----------------------------------------------------------------------------
+// 5. ESTRUCTURA BASE PARA MÓDULO V2 (COMPRAS Y PROVEEDORES)
+// ----------------------------------------------------------------------------
+
+model Proveedor {
+  id        String        @id @default(uuid()) @db.Uuid
+  empresaId String        @db.Uuid
+  ruc       String?
+  nombre    String
+  telefono  String?
+  email     String?
+  estado    EstadoGeneral @default(ACTIVO)
+  createdAt DateTime      @default(now())
+
+  empresa Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  compras Compra[]
+
+  @@index([empresaId])
+}
+
+model Compra {
+  id                String   @id @default(uuid()) @db.Uuid
+  empresaId         String   @db.Uuid
+  sucursalId        String   @db.Uuid
+  proveedorId       String?  @db.Uuid
+  usuarioId         String   @db.Uuid
+  numeroDocumento   String?
+  totalCompra       Decimal  @db.Decimal(10, 2)
+  fechaCompra       DateTime @default(now())
+  createdAt         DateTime @default(now())
+
+  empresa   Empresa         @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  sucursal  Sucursal        @relation(fields: [sucursalId], references: [id])
+  proveedor Proveedor?      @relation(fields: [proveedorId], references: [id], onDelete: SetNull)
+  usuario   Usuario         @relation(fields: [usuarioId], references: [id])
+  detalles  DetalleCompra[]
+
+  @@index([empresaId, fechaCompra])
+}
+
+model DetalleCompra {
+  id            String  @id @default(uuid()) @db.Uuid
+  compraId      String  @db.Uuid
+  varianteId    String  @db.Uuid
+  cantidad      Int
+  costoUnitario Decimal @db.Decimal(10, 2)
+  subtotal      Decimal @db.Decimal(10, 2)
+
+  compra   Compra   @relation(fields: [compraId], references: [id], onDelete: Cascade)
+  variante Variante @relation(fields: [varianteId], references: [id])
+
+  @@index([compraId])
+}

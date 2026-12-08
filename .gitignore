@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+dev-dist/
+.turbo/
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Prisma generated / local db
+prisma/migrations/**/migration_lock.toml.bak
+*.db
+*.sqlite
+
+# Logs & OS
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Coverage & Tests
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# Local uploads (usar Cloudflare R2 en producción)
+uploads/
