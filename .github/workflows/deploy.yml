@@ -66,11 +66,13 @@ jobs:
           cache-to: type=gha,mode=max,scope=web
 
       - name: Trigger Coolify webhooks (optional)
-        if: ${{ secrets.COOLIFY_API_WEBHOOK != '' || secrets.COOLIFY_WEB_WEBHOOK != '' }}
+        env:
+          COOLIFY_API_WEBHOOK: ${{ secrets.COOLIFY_API_WEBHOOK }}
+          COOLIFY_WEB_WEBHOOK: ${{ secrets.COOLIFY_WEB_WEBHOOK }}
         run: |
-          if [ -n "${{ secrets.COOLIFY_API_WEBHOOK }}" ]; then
-            curl -fsSL -X GET "${{ secrets.COOLIFY_API_WEBHOOK }}"
+          if [ -n "$COOLIFY_API_WEBHOOK" ]; then
+            curl -fsSL -X GET "$COOLIFY_API_WEBHOOK"
           fi
-          if [ -n "${{ secrets.COOLIFY_WEB_WEBHOOK }}" ]; then
-            curl -fsSL -X GET "${{ secrets.COOLIFY_WEB_WEBHOOK }}"
+          if [ -n "$COOLIFY_WEB_WEBHOOK" ]; then
+            curl -fsSL -X GET "$COOLIFY_WEB_WEBHOOK"
           fi
