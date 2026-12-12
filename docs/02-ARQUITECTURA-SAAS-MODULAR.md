@@ -24,23 +24,27 @@ En lugar de construir proyectos separados (POS, Mini-ERP, Tienda Web), el sistem
 
 ---
 
-## 2. Stack Tecnológico Unificado (Full TypeScript)
+## 2. Stack Tecnológico Unificado (Full TypeScript + Monorepo `pnpm`)
+
+* **Gestor de Monorepo:** `pnpm` workspaces (`apps/*`, `packages/*`).
 
 ### Backend (`apps/api`)
 * **Framework:** NestJS + TypeScript estricto.
-* **ORM & BD:** Prisma ORM + PostgreSQL 15/16.
-* **Validación:** `ValidationPipe` global + DTOs (o esquemas compartidos con Zod).
+* **ORM & BD:** Prisma ORM + PostgreSQL 15/16/18 (evitando sintaxis SQL exclusiva de PG18 para mantener paridad local/VPS).
+* **Validación y Errores:** `ValidationPipe` global + DTOs / esquemas compartidos con Zod (`packages/shared`) + `AllExceptionsFilter` global con códigos semánticos (`INSUFFICIENT_STOCK`, `CAJA_NOT_OPEN`, `MODULE_DISABLED`, `BRANCH_FORBIDDEN`) y endpoint `/health`.
 * **Seguridad:**
-  * JWT Access Token (corto, ej. 15m) + Refresh Token rotativo.
+  * JWT Access Token (corto, `15m`) + **Refresh Token rotativo en BD (`RefreshToken`)** con detección de reuso.
   * `JwtAuthGuard` global por defecto (`@Public()` explícito para `/auth/*` y `/health`).
-  * `RolesGuard` + `ModuleGuard` (`@RequireModule('COMPRAS_KARDEX')` que verifica en BD/caché si el tenant tiene activo el módulo).
+  * `RolesGuard` + `PermissionsGuard` (capacidades por rol + overrides puntuales por usuario) + `ModuleGuard` (`@RequireModule('COMPRAS_KARDEX')`) + `BranchGuard` (valida `X-Sucursal-Id` contra `UsuarioSucursal` o rol `ADMIN`).
   * `SuperAdminGuard` separado para el panel interno de gestión de tenants/planes.
-* **Storage:** SDK S3 (`@aws-sdk/client-s3`) apuntando a **Cloudflare R2** con URLs prefirmadas o subida controlada (validación MIME + tamaño máximo).
+* **Precisión Numérica:** Cantidades en `Decimal(12, 3)` (`unidadMedida` + `permiteDecimales`) y montos monetarios en `Decimal(12, 2)` operados con `Prisma.Decimal` / `decimal.js` (nunca floats JS).
+* **Storage:** SDK S3 (`@aws-sdk/client-s3`) apuntando a **Cloudflare R2** con validación MIME + tamaño máximo.
 
 ### Frontend (`apps/web`)
 * **Framework:** React + TypeScript + Vite.
-* **UI & Estilos:** Tailwind CSS + `shadcn/ui` + Lucide React.
-* **Routing:** `react-router-dom` con rutas protegidas por rol y por módulos activos del tenant.
+* **UI & Estilos (Sistema "Familia C"):** **Tailwind CSS v4** (`@tailwindcss/vite`) + primitivos `shadcn/ui` (Radix + `cva`) + Lucide React + `next-themes`.
+  * Layout `AppLayout` con sidebar flotante colapsable (auto-colapso en `/pos`), `<PageHeader />`, KPI cards con barra de acento `3px`, modales vía `createPortal`, soporte White-Label por empresa (`applyBrandColor`), y `@media print` separado para reportes A4 vs tickets térmicos 80mm.
+* **Routing:** `react-router-dom` con rutas protegidas por rol, permisos, sucursal y módulos activos del tenant.
 * **Estado y Datos:**
   * `Zustand` para estado operativo inmediato (sesión, sucursal activa, caja activa, carrito POS).
   * `TanStack Query` para caché, revalidación y paginación server-side de catálogos, historial y reportes.
@@ -50,7 +54,7 @@ En lugar de construir proyectos separados (POS, Mini-ERP, Tienda Web), el sistem
   * `idb` (IndexedDB) particionado por `empresaId` y `sucursalId` (para evitar mezcla si cambian de cuenta/tienda en el mismo navegador).
 
 ### Contratos Compartidos (`packages/shared`)
-* Enums (`MetodoPago`, `RolUsuario`, `CodigoModulo`, `TipoComprobante`), esquemas Zod y tipos de respuesta consumidos tanto por NestJS como por React para eliminar desincronizaciones entre frontend y backend.
+* Enums (`MetodoPago`, `RolUsuario`, `CodigoModulo`, `TipoComprobante`, `UnidadMedida`), mapa de permisos por rol, esquemas Zod y tipos de respuesta consumidos tanto por NestJS como por React para eliminar desincronizaciones entre frontend y backend.
 
 ---
 
@@ -59,8 +63,8 @@ En lugar de construir proyectos separados (POS, Mini-ERP, Tienda Web), el sistem
 Se utiliza el modelo **Shared Database, Shared Schema con `empresaId`** (óptimo para 10–100+ MYPEs en un VPS con recursos acotados):
 
 1. **Regla de columna obligatoria:** Toda tabla de negocio lleva `empresaId` indexado (`@@index([empresaId])` y llaves compuestas donde aplique).
-2. **Contexto por petición (`AsyncLocalStorage`):** Un interceptor/middleware extrae `empresaId`, `usuarioId` y `rol` exclusivamente del JWT verificado (nunca del body/query del cliente) y los guarda en contexto asíncrono.
-3. **Prisma Client Extension (Interceptor de ORM):** Extiende `PrismaClient` para inyectar automáticamente `where: { empresaId }` en lecturas/actualizaciones/borrados y `data.empresaId` en creaciones, reduciendo al mínimo el riesgo de olvidos en servicios.
+2. **Contexto por petición (`AsyncLocalStorage`):** Un interceptor/guard extrae `empresaId`, `usuarioId`, `rol` y `sucursalId` (validado contra `UsuarioSucursal`) exclusivamente desde el JWT verificado y BD, guardándolos en contexto asíncrono.
+3. **Prisma Client Extension (Interceptor de ORM):** Extiende `PrismaClient` para inyectar automáticamente `where: { empresaId }` en lecturas/actualizaciones/borrados y `data.empresaId` en creaciones sobre los modelos con columna `empresaId` (las tablas hijas sin `empresaId` directo como `DetalleVenta` o `PagoVenta` se operan a través de su entidad padre verificada o filtro relacional).
 4. **Nivel adicional (opcional recomendado):** Políticas **Row-Level Security (RLS)** en PostgreSQL dentro de transacciones (`SET LOCAL app.current_empresa_id = '...'`) para blindaje en profundidad.
 
 ---
@@ -68,11 +72,12 @@ Se utiliza el modelo **Shared Database, Shared Schema con `empresaId`** (óptimo
 ## 4. Motor Transaccional, Offline-First y Cuadre de Caja Blindados
 
 ### Venta Online (`POST /ventas`)
-1. Transacción Prisma (`prisma.$transaction`) con bloqueo pesimista de filas de inventario (`SELECT ... FOR UPDATE` en los `inventario` involucrados).
+1. Transacción Prisma (`prisma.$transaction`) con bloqueo pesimista de filas de inventario (`SELECT ... FOR UPDATE` ordenando los `varianteId` ascendentemente para prevenir deadlocks).
 2. Lectura de `ConfiguracionEmpresa` (límite de descuento por rol, stock negativo permitido, venta rápida habilitada, tasa IGV).
-3. Verificación en servidor de precios vigentes de cada `Variante` y cálculo exacto de subtotales, descuentos y suma de `pagos` (`PagoVenta`).
-4. Validación de que el usuario tiene un `CajaTurno` en estado `ABIERTA` en esa `sucursalId`, vinculando `venta.cajaTurnoId`.
+3. Verificación en servidor de precios vigentes de cada `Variante` y cálculo exacto en `Decimal` de subtotales, IGV, descuentos y suma de `pagos` (`PagoVenta`).
+4. Validación de que el usuario tiene acceso a `sucursalId` y un `CajaTurno` en estado `ABIERTA` en esa sucursal, vinculando `venta.cajaTurnoId`.
 5. Actualización de `Inventario` + inserción en `MovimientoInventario` (Kardex tipo `VENTA`).
+6. Anulación auditable (`POST /ventas/:id/anular`): nunca borra registros; registra `motivoAnulacion`, `anuladaPorId`, `anuladaAt` y revierte stock con movimiento `ANULACION_VENTA`.
 
 ### Venta Offline & Sync (`POST /ventas/sync`)
 1. El frontend solo envía a cola IndexedDB ante **fallo de red real** (`!error.response`) o `502/503/504`, nunca ante errores `4xx`.

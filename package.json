@@ -1,0 +1,17 @@
+{
+  "name": "saas-erp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SaaS ERP Modular Multi-Tenant (MYPE) - Monorepo pnpm",
+  "scripts": {
+    "build:shared": "pnpm --filter @saas-erp/shared build",
+    "build": "pnpm --filter @saas-erp/shared build && pnpm --filter @saas-erp/api build && pnpm --filter @saas-erp/web build",
+    "dev:api": "pnpm --filter @saas-erp/api dev",
+    "dev:web": "pnpm --filter @saas-erp/web dev",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

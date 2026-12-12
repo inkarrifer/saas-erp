@@ -17,7 +17,8 @@ Este documento consolida **lo mejor de la experiencia de negocio y UX** validada
 * **Selección inteligente de variantes:**
   * Si un producto tiene **1 sola variante**, se agrega directo al carrito con 1 clic.
   * Si tiene **múltiples variantes**, abre selector rápido (`VariantModal`) mostrando atributos, SKU, precio y stock de la sucursal activa (marcando "Stock Crítico" si `<= 0`).
-* **Venta Rápida (Comodín):** Permite facturar ítems libres que no existen en inventario (`es_comodin: true`, `descripcion_comodin`, `precio_unitario`) sin intentar descontar stock físico. Debe respetar la política configurable `reglasPermitirVentaRapida`.
+* **Unidad de medida y cantidades (`Decimal(12, 3)`):** Cada variante define `unidadMedida` (`NIU`, `KGM`, `GRM`, `LTR`, `MTR`, `BX`, `ZZ`) y `permiteDecimales` (`false` por defecto). Para artículos por unidad funciona como entero (`+1`, sin decimales visuales), y para abarrotes/ferretería a granel permite `0.5 kg` o `1.25 m` descontando stock real y alimentando el Kardex.
+* **Venta Rápida (Comodín):** Permite facturar ítems libres o eventuales no inventariados (`es_comodin: true`, `descripcion_comodin`, `precio_unitario`) sin descontar stock físico. Debe respetar la política configurable `permitirVentaRapidaComodin`.
 * **Descuentos dinámicos con tope por rol:** Soporte de descuento fijo (`S/`) o porcentual (`%`), limitado por configuración de empresa (ej. máximo 60% para cajeros o requerir autorización).
 * **CRM Express en pantalla de cobro:** Búsqueda rápida de cliente por documento (`DNI`, `RUC`, `CE`, `PASAPORTE`) o nombre, opción "Público General" y modal de creación rápida sin perder el carrito actual.
 
@@ -41,10 +42,10 @@ Este documento consolida **lo mejor de la experiencia de negocio y UX** validada
 * **Réplica local en IndexedDB (`idb`):** Almacenar catálogo activo local (`products`), configuración básica de empresa y cola transaccional (`offline-sales`), descontando visualmente el stock local mientras dura la contingencia.
 * **Alertas de sobreventa tras sincronización:** Al volver la red, si una venta offline deja un stock negativo, **no rechazar** la venta física ya cobrada; registrarla marcando estado `COMPLETADO_CON_ALERTAS` para auditoría de inventario.
 
-### 7. Identidad Visual (Paleta Sugerida Base)
-* Estilo cálido y limpio adaptable por tema Light/Dark:
-  * Light: Fondo Hueso (`#F8F5F2`), Primario Azul (`#003399`), Éxito Verde (`#006633`), Acento Terracota (`#C16641`).
-  * Dark: Fondo Carbón Cálido (`#1C1917`).
+### 7. Identidad Visual (Adopción del Sistema de Diseño "Familia C")
+* El proyecto adopta la línea visual **Familia C (SaaS Premium)** con **Tailwind CSS v4** (`bg-slate-50` / `dark:bg-[#090e1a]`, cards `bg-white` / `dark:bg-[#111827]`, sidebar flotante redondeada con degradado oscuro, `<PageHeader />`, KPI cards con barra superior de 3px, modales vía `createPortal`).
+* **White-Label por empresa:** `ConfiguracionEmpresa.colorPrimario` permite aplicar el color de marca de cada cliente dinámicamente mediante `applyBrandColor(hex)`.
+* **Adaptación POS:** Modo terminal de foco en `/pos` (sidebar auto-colapsable) y regla `@media print` aislada para tickets térmicos de **80mm** (sin los márgenes A4 de reportes).
 
 ---
 
@@ -52,7 +53,7 @@ Este documento consolida **lo mejor de la experiencia de negocio y UX** validada
 
 La auditoría técnica de `pos-musuqwari` reveló 12 fallos críticos que **quedan explícitamente prohibidos** desde el primer commit del nuevo proyecto:
 
-1. **Aislamiento Multi-Tenant ausente:** Toda entidad operativa debe pertenecer a una `empresa_id` (y validarse en middleware/extensión de Prisma y JWT). Nunca confiar en un `sucursal_id` o `cliente_id` sin validar que pertenezca al tenant autenticado.
+1. **Aislamiento Multi-Tenant y Multi-Sucursal ausente:** Toda entidad operativa debe pertenecer a una `empresa_id` (y validarse en extensión de Prisma y JWT). Nunca confiar en un `sucursal_id` (header `X-Sucursal-Id` o payload) o `cliente_id` sin validar que pertenezca al tenant autenticado y que el usuario tenga acceso en `UsuarioSucursal` (o sea `ADMIN`).
 2. **RBAC roto por metadatos de clase:** El Guard de roles/permisos debe leer `reflector.getAllAndOverride([context.getHandler(), context.getClass()])`. Ningún controlador operativo (inventarios, sucursales, archivos, detalle-ventas) puede quedar sin `@UseGuards`.
 3. **Ausencia de `ValidationPipe` global:** Configurar `ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })` desde el arranque de `main.ts` y mantener los DTOs completos y sincronizados.
 4. **Confiar en precios del frontend:** El backend nunca debe aceptar `precio_unitario` ni `total_venta` a ciegas para ítems de catálogo; debe consultar el precio vigente en BD (salvo comodines permitidos por rol/regla) y recalcular subtotales y descuentos en servidor.
